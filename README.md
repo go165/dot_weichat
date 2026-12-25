@@ -18,7 +18,7 @@ python3 server.py
 ```
 Open http://127.0.0.1:8080, sign in with your chosen owner token, add an identity, and send a message. Store tokens safely outside source control. For real remote access use HTTPS, a trusted reverse proxy preserving Host, secure cookies (default), strong independent secrets, and firewall rules. Do not expose an unauthenticated instance. Back up data/chat.sqlite3 using SQLite online backup; keep backups protected. See example environment variables and Dockerfile. Run `python3 test_smoke.py` for a completely synthetic isolated test.
 
-Optional worker: set CHAT_URL, MODEL_API_URL (full completion endpoint), MODEL_API_KEY and MODEL_NAME, and run `python3 agent.py`. This sends the selected conversation to the model provider you choose. The browser itself doesn't generate replies.
+Optional worker: set CHAT_URL, MODEL_API_URL (full completion endpoint), MODEL_API_KEY and MODEL_NAME, and run `python3 agent.py`. This sends the selected conversation to the model provider you choose. Use HTTPS for remote model/chat URLs; authenticated requests refuse redirects to avoid credential forwarding. The browser itself doesn't generate replies.
 
 ## Agent deployment prompt (一键部署提示词)
 

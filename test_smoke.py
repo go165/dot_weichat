@@ -54,3 +54,25 @@ with tempfile.TemporaryDirectory() as tmp:
   print("PASS: authorization, identity isolation, idempotency, attachments, group queue, restart durability")
  finally:server.terminate();server.wait(timeout=8)
 
+
+# Test that authenticated worker/model requests do not send credentials to a redirected origin.
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from agent import post
+seen=[]
+class Target(BaseHTTPRequestHandler):
+ def do_GET(self):seen.append(self.headers.get("Authorization"));self.send_response(200);self.end_headers()
+ def do_POST(self):self.do_GET()
+ def log_message(self,*_):pass
+target=ThreadingHTTPServer(("127.0.0.1",0),Target);Thread(target=target.serve_forever,daemon=True).start()
+class Redirect(BaseHTTPRequestHandler):
+ def do_POST(self):
+  self.send_response(302);self.send_header("Location","http://127.0.0.1:"+str(target.server_port)+"/target");self.end_headers()
+ def log_message(self,*_):pass
+redir=ThreadingHTTPServer(("127.0.0.1",0),Redirect);Thread(target=redir.serve_forever,daemon=True).start()
+try:
+ try:post("http://127.0.0.1:"+str(redir.server_port)+"/original",{"test":True},secrets.token_urlsafe(24));raise AssertionError("redirect followed")
+ except urllib.error.HTTPError as e:assert e.code==302
+ assert not seen
+ print("PASS: authenticated redirect blocked; no bearer reached second origin")
+finally:redir.shutdown();target.shutdown();redir.server_close();target.server_close()
