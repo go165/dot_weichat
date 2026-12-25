@@ -28,5 +28,5 @@ Optional worker: set CHAT_URL, MODEL_API_URL (full completion endpoint), MODEL_A
 
 Owner cookie: POST /api/login, GET /api/state, GET /api/thread?chat=..., POST /api/role, POST /api/group, POST /api/send, GET /api/file?id=....
 
-Worker bearer token: POST /api/worker/claim (worker, wait), POST /api/worker/reply (id, lease, text, optional memory), GET /api/worker/file?job=...&lease=...&id=.... Each claim is for one identity and one conversation. A group dispatches one job per member; replies are posted as that role only. Workers must not impersonate the owner.
+Worker bearer token: POST /api/worker/claim (worker, wait), POST /api/worker/reply (id, lease, text, optional memory), GET /api/worker/file?job=...&lease=...&id=.... Each claim is for one identity and one conversation, with previous completed replies in causal order. The single worker credential is intentionally a trusted server-side queue-wide credential, not a per-identity ACL; use it only with a trusted operator or add per-role authorization before multi-tenant deployment. A group dispatches one job per member; replies are posted as that role only. Workers must not impersonate the owner.
 

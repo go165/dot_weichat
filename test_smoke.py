@@ -31,6 +31,18 @@ with tempfile.TemporaryDirectory() as tmp:
   assert j("/api/worker/reply",result,"worker")==j("/api/worker/reply",result,"worker")
   assert len(j("/api/thread?chat="+a)["messages"])==2 and not j("/api/thread?chat="+b)["messages"]
   assert req("/api/file?id="+f["id"]).read()==b"synthetic attachment"
+  # Consecutive owner messages can arrive before the first assistant reply.
+  # The second lease must retain the completed first reply, but never see the third turn.
+  for n in ("FIRST","SECOND","THIRD"):j("/api/send",{"chat":b,"text":n,"client":"causal-"+n})
+  first=j("/api/worker/claim",{"worker":"synthetic-test","wait":0},"worker")
+  assert [x["text"] for x in first["history"]]==["FIRST"]
+  j("/api/worker/reply",{"id":first["id"],"lease":first["lease"],"text":"FIRST_REPLY"},"worker")
+  second=j("/api/worker/claim",{"worker":"synthetic-test","wait":0},"worker")
+  assert [x["text"] for x in second["history"]]==["FIRST","FIRST_REPLY","SECOND"]
+  j("/api/worker/reply",{"id":second["id"],"lease":second["lease"],"text":"SECOND_REPLY"},"worker")
+  third=j("/api/worker/claim",{"worker":"synthetic-test","wait":0},"worker")
+  assert [x["text"] for x in third["history"]]==["FIRST","FIRST_REPLY","SECOND","SECOND_REPLY","THIRD"]
+  j("/api/worker/reply",{"id":third["id"],"lease":third["lease"],"text":"THIRD_REPLY"},"worker")
   group=j("/api/group",{"name":"Example group","members":[a,b]})["id"];j("/api/send",{"chat":group,"text":"Group question","client":"test-group"})
   jobs=[j("/api/worker/claim",{"worker":"synthetic-test","wait":0},"worker") for _ in range(2)]
   assert {x["role"]["id"] for x in jobs}=={a,b}

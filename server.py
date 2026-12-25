@@ -40,6 +40,23 @@ def messages(c,chat,upto=9223372036854775807):
  out=rows(c,"SELECT * FROM (SELECT seq,id,chat,sender,text,at FROM messages WHERE chat=? AND seq<=? ORDER BY seq DESC LIMIT 100) ORDER BY seq",(chat,upto))
  for m in out:m["attachments"]=rows(c,"SELECT id,name,mime,length(body) size,sha FROM files WHERE mid=?",(m["id"],))
  return out
+def context_messages(c,chat,upto):
+ # Owner messages are bounded by the claimed turn, but a completed reply to
+ # an earlier owner turn may have been written after this owner's message.
+ # Order by causal turn, not arrival sequence; exclude all later owner turns.
+ out=rows(c,'''SELECT * FROM (
+ SELECT m.seq,m.id,m.chat,m.sender,m.text,m.at,
+ CASE WHEN m.sender='owner' THEN m.seq ELSE prior.seq END turn_seq
+ FROM messages m LEFT JOIN jobs j ON j.reply=m.id
+ LEFT JOIN messages prior ON prior.id=j.mid
+ WHERE m.chat=? AND ((m.sender='owner' AND m.seq<=?)
+ OR (j.state='replied' AND prior.chat=m.chat AND prior.seq<?))
+ ORDER BY turn_seq DESC,m.seq DESC LIMIT 100
+ ) ORDER BY turn_seq,seq''',(chat,upto,upto))
+ for m in out:
+  m.pop("turn_seq")
+  m["attachments"]=rows(c,"SELECT id,name,mime,length(body) size,sha FROM files WHERE mid=?",(m["id"],))
+ return out
 def mime(raw):
  if raw.startswith(b"\x89PNG\r\n\x1a\n"):return "image/png"
  if raw.startswith(b"\xff\xd8\xff"):return "image/jpeg"
@@ -135,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
     with db() as c:
      c.execute("BEGIN IMMEDIATE");j=c.execute("SELECT j.*,m.chat,m.text FROM jobs j JOIN messages m ON m.id=j.mid WHERE (j.state='queued' OR (j.state='leased' AND j.until<?)) AND NOT EXISTS (SELECT 1 FROM jobs z JOIN messages mz ON mz.id=z.mid WHERE z.role=j.role AND mz.chat=m.chat AND z.id<>j.id AND z.state='leased' AND z.until>?) ORDER BY m.seq LIMIT 1",(stamp(),stamp())).fetchone()
      if j:
-      lease=ident();c.execute("UPDATE jobs SET state='leased',lease=?,until=?,worker=? WHERE id=?",(lease,stamp()+120,worker,j["id"]));role=dict(c.execute("SELECT id,name,intro FROM roles WHERE id=?",(j["role"],)).fetchone());mem=c.execute("SELECT summary FROM memories WHERE chat=? AND role=?",(j["chat"],j["role"])).fetchone();role["memory"]=mem[0] if mem else "";history=messages(c,j["chat"],c.execute("SELECT seq FROM messages WHERE id=?",(j["mid"],)).fetchone()[0])
+      lease=ident();c.execute("UPDATE jobs SET state='leased',lease=?,until=?,worker=? WHERE id=?",(lease,stamp()+120,worker,j["id"]));role=dict(c.execute("SELECT id,name,intro FROM roles WHERE id=?",(j["role"],)).fetchone());mem=c.execute("SELECT summary FROM memories WHERE chat=? AND role=?",(j["chat"],j["role"])).fetchone();role["memory"]=mem[0] if mem else "";history=context_messages(c,j["chat"],c.execute("SELECT seq FROM messages WHERE id=?",(j["mid"],)).fetchone()[0])
       result={"id":j["id"],"lease":lease,"role":role,"chat":j["chat"],"message":j["text"],"history":history}
       c.commit();return self.reply(200,result)
     if stamp()>=deadline:return self.reply(200,None)
